@@ -1,0 +1,26 @@
+node_modules/
+.next/
+dist/
+bin/
+obj/
+.venv/
+__pycache__/
+*.pyc
+
+# protobuf 생성물. CI 가 매번 만든다 — 커밋하면 "생성물이 소스와 어긋난" 상태가 생긴다.
+contracts/gen/
+
+# Ent 생성물은 반대로 커밋한다. 빌드가 codegen 도구 설치에 의존하지 않게 하기 위해서다.
+# (services/*/ent/ 는 추적 대상)
+
+.env
+.env.local
+nginx/certs/
+*.log
+.DS_Store
+
+# 개발용 자체서명 인증서 — 커밋하지 않는다.
+nginx/certs/
+
+# 증분 빌드 캐시 — 커밋되면 머지마다 충돌한다.
+*.tsbuildinfo

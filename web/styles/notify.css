@@ -1,0 +1,48 @@
+/* 알림함 */
+
+.pg-notify__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--pg-space-4) 0;
+}
+.pg-notify__title { margin: 0; font-size: 18px; }
+
+.pg-notify__list { margin: 0; padding: 0; list-style: none; }
+.pg-notify__item { border-bottom: 1px solid var(--pg-border); }
+
+/* 미읽음은 배경으로 구분한다. 굵기만 바꾸면 읽은 것과 나란히 놓였을 때 잘 안 보인다. */
+.pg-notify__item--unread { background: var(--pg-surface-accent); }
+
+.pg-notify__button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pg-space-3);
+    width: 100%;
+    padding: var(--pg-space-3) var(--pg-space-2);
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.pg-notify__text { flex: 1; }
+.pg-notify__time { color: var(--pg-text-muted); font-size: 12px; white-space: nowrap; }
+.pg-notify__more { display: flex; justify-content: center; padding: var(--pg-space-4) 0; }
+
+/* 네비게이션 배지 */
+.pg-shell__badge {
+    display: inline-block;
+    min-width: 18px;
+    margin-left: var(--pg-space-1);
+    padding: 0 5px;
+    border-radius: 9px;
+    background: var(--pg-danger);
+    color: #fff;
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
+}

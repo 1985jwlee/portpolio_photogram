@@ -1,0 +1,42 @@
+version: v2
+
+# 4개 언어 코드젠. 산출물은 각 서비스가 아니라 contracts/gen 아래 한 곳에 모으고,
+# 서비스는 그 경로를 참조한다 — 서비스마다 생성하면 재생성 시점이 어긋나 언어 간
+# 스키마가 갈린다.
+managed:
+  enabled: true
+  # managed mode 는 기본적으로 csharp_namespace 도 관리해 패키지명에서 유도한다
+  # (photogram.v1 → Photogram.V1). 그러면 .proto 에 적어둔 option 이 무시되면서
+  # 파일이 스스로를 잘못 설명하게 된다. 명시적 선언이 이기도록 비활성화한다.
+  disable:
+    - file_option: csharp_namespace
+  override:
+    - file_option: go_package_prefix
+      value: github.com/photogram/contracts/gen/go
+
+plugins:
+  # Go — media-service, feed-service
+  - remote: buf.build/protocolbuffers/go
+    out: gen/go
+    opt: paths=source_relative
+
+  # TypeScript — api, (web/mobile 은 REST 만 쓰므로 대상 아님)
+  - remote: buf.build/community/stephenh-ts-proto
+    out: gen/ts
+    opt:
+      - esModuleInterop=true
+      - useOptionals=messages
+      # snake_case 를 그대로 두지 않는다. TS 쪽 코드가 다른 필드와 표기가 섞이면
+      # 실수로 잘못된 키를 읽어도 타입 오류가 안 난다.
+      - snakeToCamel=true
+      - useDate=true
+
+  # C# — notification-service, ops-console
+  - remote: buf.build/protocolbuffers/csharp
+    out: gen/csharp
+
+  # Python — imaging-service, poi-crawler
+  - remote: buf.build/protocolbuffers/python
+    out: gen/python
+  - remote: buf.build/protocolbuffers/pyi
+    out: gen/python

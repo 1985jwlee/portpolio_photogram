@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] · Photogram 운영</title>
+    <link rel="stylesheet" href="~/css/ops.css" />
+</head>
+<body>
+    <header class="ops-header">
+        @* asp-page 로 만든다. `/Queue` 를 문자열로 박으면 PathBase(`/ops`)가 붙지 않아
+           리버스 프록시 뒤에서 서비스 웹의 `/Queue` 로 나가 404 가 된다. *@
+        <a class="ops-brand" asp-page="/Queue">Photogram 운영 콘솔</a>
+        <span class="ops-user">@User.Identity?.Name</span>
+        @* 로그아웃은 POST 다. GET 링크로 두면 다른 사이트가 이미지 하나로 운영자를
+           로그아웃시킬 수 있고(CSRF), 심사 도중 세션이 끊기는 형태로 나타난다. *@
+        <form class="ops-logout" method="post" asp-page="/Login" asp-page-handler="Logout">
+            <button type="submit">로그아웃</button>
+        </form>
+    </header>
+    <main class="ops-main">
+        @RenderBody()
+    </main>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

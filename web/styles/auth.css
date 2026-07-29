@@ -1,0 +1,64 @@
+/* 로그인 화면. 값은 globals.css 의 토큰을 쓴다 — 여기에 색을 박으면 테마가 갈린다. */
+
+.pg-auth {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: var(--pg-space-4);
+}
+
+.pg-auth__card {
+    width: 100%;
+    max-width: 360px;
+    padding: var(--pg-space-6);
+    background: var(--pg-surface);
+    border: 1px solid var(--pg-border);
+    border-radius: var(--pg-radius);
+}
+
+.pg-auth__brand {
+    margin: 0 0 var(--pg-space-6);
+    font-size: 32px;
+    text-align: center;
+}
+
+.pg-auth__form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--pg-space-2);
+}
+
+.pg-auth__label {
+    font-size: 13px;
+    color: var(--pg-text-muted);
+}
+
+.pg-auth__input {
+    padding: var(--pg-space-3);
+    border: 1px solid var(--pg-border);
+    border-radius: var(--pg-radius);
+    background: var(--pg-bg);
+    color: var(--pg-text);
+    font: inherit;
+}
+
+/* OTP 는 자릿수를 세기 쉬워야 한다. 등폭 + 자간으로 6자리가 한눈에 들어온다. */
+.pg-auth__input--otp {
+    font-family: ui-monospace, monospace;
+    letter-spacing: 0.4em;
+    text-align: center;
+}
+
+.pg-auth__hint {
+    margin: 0 0 var(--pg-space-2);
+    font-size: 13px;
+    color: var(--pg-text-muted);
+}
+
+/* 서버가 지목한 필드를 표시한다. 색만으로는 색각 이상 사용자가 구분하지 못하므로
+   테두리 굵기도 함께 바꾼다. */
+.pg-auth__input--invalid {
+    border-width: 2px;
+    border-color: var(--pg-danger);
+}

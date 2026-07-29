@@ -1,0 +1,148 @@
+{
+  "$comment": "Topic names, partition keys and consumer groups. The message SHAPE lives in proto/photogram/v1/*.proto — protobuf cannot express which topic carries which message, so the two files are complementary. `scripts/verify-contracts.sh` checks both.",
+  "version": "2.0.0",
+  "serialization": "protobuf",
+  "$comment_compression": "압축은 계약의 일부다. 프로듀서가 고르는 값이 아니라 모든 언어의 컨슈머가 풀 수 있어야 하는 값이다. gzip 을 쓰는 이유는 kafkajs(TS)가 별도 플러그인 없이 지원하는 유일한 코덱이기 때문이다 — snappy 로 두면 Go 프로듀서가 보낸 메시지에서 api 컨슈머가 'Snappy compression not implemented' 로 크래시한다(실제로 겪음). 메시지가 protobuf 봉투라 작아서 gzip 과 snappy 의 처리량 차이는 무의미하다.",
+  "compression": "gzip",
+  "envSuffix": {
+    "production": "",
+    "development": ".dev"
+  },
+  "topics": {
+    "POST_CREATED": "photogram.post.created",
+    "POST_DELETED": "photogram.post.deleted",
+    "MEDIA_UPLOADED": "photogram.media.uploaded",
+    "MEDIA_PROCESSED": "photogram.media.processed",
+    "IMAGING_COMPLETED": "photogram.imaging.completed",
+    "SOCIAL_FOLLOWED": "photogram.social.followed",
+    "SOCIAL_UNFOLLOWED": "photogram.social.unfollowed",
+    "ENGAGEMENT_LIKED": "photogram.engagement.liked",
+    "ENGAGEMENT_COMMENTED": "photogram.engagement.commented",
+    "NOTIFICATION_REQUESTED": "photogram.notification.requested",
+    "POI_RESOLVED": "photogram.poi.resolved"
+  },
+  "flow": {
+    "photogram.post.created": {
+      "producer": "api",
+      "consumers": [
+        "feed-service",
+        "notification-service",
+        "poi-crawler"
+      ],
+      "key": "authorId",
+      "envelopeField": "post_created",
+      "note": "Keyed by author so one author's create-then-delete cannot arrive reversed."
+    },
+    "photogram.post.deleted": {
+      "producer": "api",
+      "consumers": [
+        "feed-service",
+        "media-service"
+      ],
+      "key": "authorId",
+      "envelopeField": "post_deleted"
+    },
+    "photogram.media.uploaded": {
+      "producer": "api",
+      "consumers": [
+        "media-service"
+      ],
+      "key": "mediaId",
+      "envelopeField": "media_uploaded",
+      "note": "The original is already in object storage via a presigned upload; this asks for derivative generation."
+    },
+    "photogram.media.processed": {
+      "producer": "media-service",
+      "consumers": [
+        "api",
+        "imaging-service"
+      ],
+      "key": "mediaId",
+      "envelopeField": "media_processed",
+      "note": "api denormalises variant URLs onto post_media; imaging-service applies the requested filter."
+    },
+    "photogram.imaging.completed": {
+      "producer": "imaging-service",
+      "consumers": [
+        "api"
+      ],
+      "key": "mediaId",
+      "envelopeField": "imaging_completed"
+    },
+    "photogram.social.followed": {
+      "producer": "api",
+      "consumers": [
+        "feed-service",
+        "notification-service"
+      ],
+      "key": "followeeId",
+      "envelopeField": "social_followed"
+    },
+    "photogram.social.unfollowed": {
+      "producer": "api",
+      "consumers": [
+        "feed-service"
+      ],
+      "key": "followeeId",
+      "envelopeField": "social_unfollowed"
+    },
+    "photogram.engagement.liked": {
+      "producer": "api",
+      "consumers": [
+        "notification-service"
+      ],
+      "key": "postId",
+      "envelopeField": "engagement_liked"
+    },
+    "photogram.engagement.commented": {
+      "producer": "api",
+      "consumers": [
+        "notification-service"
+      ],
+      "key": "postId",
+      "envelopeField": "engagement_commented"
+    },
+    "photogram.notification.requested": {
+      "producer": "api",
+      "consumers": [
+        "notification-service"
+      ],
+      "key": "recipientId",
+      "envelopeField": "notification_requested",
+      "note": "Escape hatch for notifications not derivable from a domain event."
+    },
+    "photogram.poi.resolved": {
+      "producer": "poi-crawler",
+      "consumers": [
+        "api"
+      ],
+      "key": "locationLabel",
+      "envelopeField": "poi_resolved",
+      "note": "api caches the POI so the map view renders without a crawl on the request path."
+    }
+  },
+  "consumerGroups": {
+    "api": "photogram-api",
+    "feed-service": "photogram-feed",
+    "media-service": "photogram-media",
+    "imaging-service": "photogram-imaging",
+    "notification-service": "photogram-notification",
+    "poi-crawler": "photogram-poi",
+    "ops-console": "photogram-ops"
+  },
+  "redis": {
+    "$comment": "Kafka carries durable domain events. Redis carries the last hop to a connected client, where durability is pointless — a disconnected browser has no socket to receive on.",
+    "realtimeChannel": "photogram:rt:user:{userId}",
+    "keys": {
+      "session": "photogram:session:{userId}:{jti}",
+      "refreshToken": "photogram:refresh:{jti}",
+      "mfaChallenge": "photogram:mfa:challenge:{jti}",
+      "mfaAttempts": "photogram:mfa:attempts:{userId}",
+      "rateLimit": "photogram:ratelimit:{scope}:{identity}",
+      "timeline": "photogram:timeline:{userId}",
+      "postCounters": "photogram:counters:post:{postId}",
+      "unreadCount": "photogram:unread:{userId}",
+      "poiCache": "photogram:poi:{locationHash}"
+    }
+  }
+}

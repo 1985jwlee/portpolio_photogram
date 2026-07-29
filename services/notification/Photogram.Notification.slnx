@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Photogram.Notification/Photogram.Notification.csproj" />
+  <Project Path="Photogram.Notification.Tests/Photogram.Notification.Tests.csproj" />
+</Solution>

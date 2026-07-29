@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package photogram.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/photogram/contracts/gen/go/photogram/v1;photogramv1";
+option csharp_namespace = "Photogram.Contracts.V1";
+
+// 모든 Kafka 메시지에 공통으로 실리는 메타데이터.
+message EventMeta {
+  // UUIDv7. 시간순 정렬이 되므로 컨슈머측 중복제거 테이블의 PK 로 써도 인덱스가
+  // 파편화되지 않는다. v4 를 쓰면 그 테이블이 커질수록 조회가 나빠진다.
+  string event_id = 1;
+
+  // 발생 시각. 브로커 수신 시각이 아니라 도메인 사건이 일어난 시각이다.
+  google.protobuf.Timestamp occurred_at = 2;
+
+  // 발행 서비스명. 장애 시 어느 쪽을 봐야 하는지의 첫 단서.
+  string producer = 3;
+
+  // 요청 진입점부터 끝까지 전파된다. 사후에 재구성할 수 없으므로 엣지에서 심어야 한다.
+  string trace_id = 4;
+
+  // 페이로드 스키마의 파괴적 변경 시 증가. 컨슈머는 모르는 버전을 만나면
+  // 처리하지 않고 DLQ 로 보낸다 — 조용히 잘못 해석하는 것보다 낫다.
+  uint32 version = 5;
+}
+
+// 게시물 가시성. core.visibility enum 과 문자열이 아니라 의미가 일치해야 한다.
+enum Visibility {
+  VISIBILITY_UNSPECIFIED = 0;
+  VISIBILITY_PUBLIC = 1;
+  VISIBILITY_FOLLOWERS = 2;
+  VISIBILITY_PRIVATE = 3;
+}
+
+enum FollowStatus {
+  FOLLOW_STATUS_UNSPECIFIED = 0;
+  FOLLOW_STATUS_PENDING = 1;
+  FOLLOW_STATUS_ACCEPTED = 2;
+}
+
+enum MediaVariantKind {
+  MEDIA_VARIANT_KIND_UNSPECIFIED = 0;
+  MEDIA_VARIANT_KIND_THUMB = 1;
+  MEDIA_VARIANT_KIND_SMALL = 2;
+  MEDIA_VARIANT_KIND_MEDIUM = 3;
+  MEDIA_VARIANT_KIND_LARGE = 4;
+}
+
+// 미디어 처리 결과. media-service 가 만들고 api 가 비정규화해 보관한다.
+message MediaVariant {
+  MediaVariantKind kind = 1;
+  string object_key = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  uint64 bytes = 5;
+}
+
+// OpenCV 필터 프리셋. imaging-service 가 적용한다.
+enum FilterPreset {
+  FILTER_PRESET_UNSPECIFIED = 0;
+  FILTER_PRESET_NONE = 1;
+  FILTER_PRESET_CLARITY = 2;
+  FILTER_PRESET_WARM = 3;
+  FILTER_PRESET_COOL = 4;
+  FILTER_PRESET_MONO = 5;
+  FILTER_PRESET_FADE = 6;
+  FILTER_PRESET_VIVID = 7;
+}
+
+// 수동 보정값.
+//
+// 전부 optional 이다 — proto3 의 명시적 presence 가 없으면 "밝기 0(=보정 없음)" 과
+// "밝기 미지정" 이 같은 값으로 도착해, 사용자가 0 으로 되돌린 조정이 무시된다.
+message Adjustments {
+  optional float brightness = 1;  // -1.0 ~ 1.0
+  optional float contrast = 2;    // -1.0 ~ 1.0
+  optional float saturation = 3;  // -1.0 ~ 1.0
+  optional float warmth = 4;      // -1.0 ~ 1.0
+  optional float vignette = 5;    //  0.0 ~ 1.0
+  optional bool auto_enhance = 6;
+}
+
+// 지도 표시용 POI. poi-crawler 가 채워 Redis 에 캐시한다.
+message PointOfInterest {
+  string poi_id = 1;
+  string name = 2;
+  string address = 3;
+  // 좌표는 optional 이다. 지오코딩 실패와 "적도 위 0,0" 을 구분하지 못하면
+  // 실패한 POI 가 지도 한가운데에 찍힌다.
+  optional double latitude = 4;
+  optional double longitude = 5;
+  string category = 6;
+  string source_url = 7;
+}

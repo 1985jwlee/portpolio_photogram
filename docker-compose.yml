@@ -1,0 +1,208 @@
+# 애플리케이션 서비스.
+#
+# 인프라(Postgres·Redis·Kafka·MinIO)는 docker-compose.infra.yml 로 분리했다. 개발 중에는
+# 인프라를 띄운 채 앱만 재시작하는 일이 잦은데, 한 파일에 있으면 그때마다 DB 까지 함께
+# 내려간다.
+#
+#   docker compose -f docker-compose.infra.yml up -d      # 먼저
+#   docker compose up -d                                   # 그다음
+
+name: photogram
+
+x-common-env: &common-env
+  APP_ENV: ${APP_ENV:-development}
+  TZ: Asia/Seoul
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      <<: *common-env
+      PORT: 4000
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      KAFKA_BROKERS: ${KAFKA_BROKERS}
+      JWT_AUTH_SECRET: ${JWT_AUTH_SECRET}
+      JWT_MFA_SECRET: ${JWT_MFA_SECRET}
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL}
+      # presign 은 클라이언트가 닿는 주소로 서명해야 한다(서명이 호스트에 묶임).
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:3000}
+      # 알림 조회는 소유 서비스에 물어본다 — api 는 notify 스키마를 직접 읽지 않는다(ADR 0001).
+      NOTIFICATION_API_URL: http://notification:8300
+      NOTIFICATION_INTERNAL_KEY: ${NOTIFICATION_INTERNAL_KEY}
+    restart: unless-stopped
+    # 종료 유예. 컨슈머가 현재 메시지를 끝내고 오프셋을 커밋할 시간이다.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "bun", "-e", "try{const r=await fetch('http://localhost:4000/health');process.exit(r.ok?0:1)}catch{process.exit(1)}"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks: [photogram]
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    environment:
+      <<: *common-env
+      NODE_ENV: production
+      PORT: 3000
+      # 서버 런타임 전용. NEXT_PUBLIC_ 이 아니므로 번들에 인라인되지 않는다 —
+      # 같은 이미지가 어느 환경에서도 돈다.
+      BACKEND_ORIGIN: http://api:4000
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [photogram]
+
+  media:
+    build:
+      context: .
+      dockerfile: services/media/Dockerfile
+    environment:
+      <<: *common-env
+      KAFKA_BROKERS: ${KAFKA_BROKERS}
+      DATABASE_URL: ${DATABASE_URL}
+      S3_ENDPOINT: ${S3_ENDPOINT_HOST}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      WORKER_COUNT: 4
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes: [media-state:/msa-state]
+    networks: [photogram]
+
+  feed:
+    build:
+      context: .
+      dockerfile: services/feed/Dockerfile
+    environment:
+      <<: *common-env
+      KAFKA_BROKERS: ${KAFKA_BROKERS}
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_URL: ${REDIS_URL}
+      HIGH_FANOUT_THRESHOLD: ${HIGH_FANOUT_THRESHOLD:-5000}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes: [feed-state:/msa-state]
+    networks: [photogram]
+
+  notification:
+    build:
+      context: .
+      dockerfile: services/notification/Dockerfile
+    environment:
+      <<: *common-env
+      # C# 은 이중 언더스코어를 계층 구분자로 쓴다. IOptions 바인딩이 이 규칙을 따른다.
+      Notification__AppEnv: ${APP_ENV:-development}
+      Notification__KafkaBrokers: ${KAFKA_BROKERS}
+      Notification__DatabaseConnectionString: ${NOTIFY_DB_CONNECTION}
+      Notification__RedisConnectionString: ${REDIS_HOST_PORT}
+      Notification__ReadApiPort: 8300
+      # api 게이트웨이와 같은 값이어야 한다. 다르면 알림 조회가 전부 401 로 떨어진다.
+      Notification__InternalApiKey: ${NOTIFICATION_INTERNAL_KEY}
+    # 포트를 host 로 게시하지 않는다. 조회 API 는 photogram 네트워크 안에서만 닿는다.
+    expose: ["8300"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes: [notification-state:/msa-state]
+    networks: [photogram]
+
+  ops-console:
+    build:
+      context: .
+      dockerfile: services/ops-console/Dockerfile
+    environment:
+      <<: *common-env
+      ASPNETCORE_URLS: http://+:8080
+      Ops__DatabaseConnectionString: ${OPS_DB_CONNECTION}
+      # nginx 가 이 앱을 /ops/ 에 붙인다. 이 값과 nginx 의 location 이 어긋나면 페이지는
+      # 뜨는데 CSS·SignalR 만 404 가 된다 — 헬스체크로는 드러나지 않는 종류의 고장이다.
+      Ops__PathBase: /ops
+      # 운영자 계정. .NET 설정의 배열 바인딩 규약이라 인덱스가 키에 들어간다.
+      # 계정을 DB 가 아니라 설정에 두는 이유는 OperatorDirectory 주석에 있다.
+      Ops__Operators__0__Id: ${OPS_OPERATOR_ID}
+      Ops__Operators__0__Username: ${OPS_OPERATOR_USERNAME}
+      Ops__Operators__0__PasswordHash: ${OPS_OPERATOR_PASSWORD_HASH}
+      Ops__Operators__0__Role: ${OPS_OPERATOR_ROLE:-ADMIN}
+      Ops__Operators__0__DisplayName: ${OPS_OPERATOR_DISPLAY_NAME:-운영자}
+    restart: unless-stopped
+    networks: [photogram]
+
+  imaging:
+    build:
+      context: .
+      dockerfile: services/imaging/Dockerfile
+    environment:
+      <<: *common-env
+      IMAGING_KAFKA_BROKERS: ${KAFKA_BROKERS}
+      IMAGING_DATABASE_URL: ${DATABASE_URL}
+      IMAGING_S3_ENDPOINT: ${S3_ENDPOINT_HOST}
+      IMAGING_S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      IMAGING_S3_SECRET_KEY: ${S3_SECRET_KEY}
+      IMAGING_MODE: ${IMAGING_MODE:-REAL}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes: [imaging-state:/msa-state]
+    networks: [photogram]
+
+  poi-crawler:
+    build:
+      context: .
+      dockerfile: services/poi-crawler/Dockerfile
+    environment:
+      <<: *common-env
+      POI_KAFKA_BROKERS: ${KAFKA_BROKERS}
+      POI_REDIS_URL: ${REDIS_URL}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # Dockerfile 이 /msa-state 를 VOLUME 으로 선언한다. 여기서 명명 볼륨을 붙이지 않으면
+    # 컨테이너를 재생성할 때마다 익명 볼륨이 하나씩 새로 생겨 쌓이고, 이전 상태 파일은
+    # 버려진다. 형제 서비스들과 같은 방식으로 맞춘다.
+    volumes: [poi-state:/msa-state]
+    networks: [photogram]
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/snippets:/etc/nginx/snippets:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - nginx-cache:/var/cache/nginx
+    # nginx 는 기동 시 upstream 의 호스트명을 전부 해석한다. 하나라도 못 찾으면
+    # "host not found in upstream" 으로 **설정 로드 자체가 실패**해 프록시가 통째로 뜨지
+    # 않는다. upstream 에 선언한 세 서비스를 모두 여기에 적어야 한다 — ops-console 이
+    # 빠져 있으면 그 서비스만 늦게 뜬 날 전체 엣지가 죽는다.
+    depends_on: [api, web, ops-console]
+    restart: unless-stopped
+    networks: [photogram]
+
+volumes:
+  # 서비스마다 자기 볼륨을 갖는다. 하나를 공유하면 컨테이너별로 UID 가 달라(1654 vs 1001)
+  # 한 서비스가 만든 디렉토리에 다른 서비스가 상태 파일을 쓰지 못한다 — 헬스체크가
+  # 조용히 실패하고, 그 원인이 로그에는 권한 오류로만 남는다.
+  media-state:
+  feed-state:
+  notification-state:
+  imaging-state:
+  poi-state:
+  nginx-cache:
+
+networks:
+  photogram:
+    # 인프라 컴포즈가 만든 네트워크를 공유한다. 각자 만들면 서로를 이름으로 찾지 못한다.
+    name: photogram
+    external: true

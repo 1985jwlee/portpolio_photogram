@@ -1,0 +1,186 @@
+syntax = "proto3";
+
+package photogram.v1;
+
+import "google/protobuf/timestamp.proto";
+import "photogram/v1/common.proto";
+
+option go_package = "github.com/photogram/contracts/gen/go/photogram/v1;photogramv1";
+option csharp_namespace = "Photogram.Contracts.V1";
+
+// ============================================================================
+// 봉투(Envelope)
+//
+// 토픽만으로 페이로드 타입이 결정되지만, 그럼에도 봉투 + oneof 를 쓴다:
+//   - 여러 토픽을 한 컨슈머가 구독할 때 분기가 타입 안전해진다(Any 는 런타임 조회).
+//   - `buf breaking` 이 oneof 필드 추가/제거를 검사해준다.
+//   - 메타데이터를 페이로드마다 반복 선언하지 않는다.
+//
+// 필드 번호는 10 부터 띄워서 배정한다. 메타 영역(1~9)을 나중에 넓힐 여지를 남기고,
+// 새 이벤트가 예약 번호와 충돌하지 않게 한다.
+// ============================================================================
+message EventEnvelope {
+  EventMeta meta = 1;
+
+  oneof payload {
+    PostCreated post_created = 10;
+    PostDeleted post_deleted = 11;
+    MediaUploaded media_uploaded = 12;
+    MediaProcessed media_processed = 13;
+    SocialFollowed social_followed = 14;
+    SocialUnfollowed social_unfollowed = 15;
+    EngagementLiked engagement_liked = 16;
+    EngagementCommented engagement_commented = 17;
+    NotificationRequested notification_requested = 18;
+    ImagingCompleted imaging_completed = 19;
+    PoiResolved poi_resolved = 20;
+  }
+
+  // 삭제된 필드 번호는 재사용하지 않는다. 구버전 컨슈머가 새 의미의 값을 옛 타입으로
+  // 읽어도 에러가 나지 않기 때문에, 재사용은 가장 발견이 늦는 종류의 버그가 된다.
+  reserved 100 to 199;
+}
+
+// ============================================================================
+// 게시물
+// ============================================================================
+
+message PostCreated {
+  string post_id = 1;
+  string author_id = 2;
+  string caption = 3;
+  Visibility visibility = 4;
+  // 순서가 곧 캐러셀 표시 순서다. repeated 는 순서를 보존한다.
+  repeated string media_ids = 5;
+  optional string location_label = 6;
+  google.protobuf.Timestamp created_at = 7;
+}
+
+message PostDeleted {
+  string post_id = 1;
+  string author_id = 2;
+  // 타임라인 정리 대상. 게시 시점에 팬아웃된 범위를 되짚기 위해 필요하다.
+  repeated string media_ids = 3;
+}
+
+// ============================================================================
+// 미디어 (Go media-service)
+// ============================================================================
+
+message MediaUploaded {
+  string media_id = 1;
+  string owner_id = 2;
+  // 원본은 presigned URL 로 이미 스토리지에 올라가 있다. 이 이벤트는 파생본 생성 요청이다.
+  string original_object_key = 3;
+  string mime_type = 4;
+  uint64 bytes = 5;
+  // 사용자가 업로드 시점에 고른 필터. imaging-service 로 이어진다.
+  FilterPreset filter_preset = 6;
+  Adjustments adjustments = 7;
+}
+
+message MediaProcessed {
+  string media_id = 1;
+  string owner_id = 2;
+  MediaStatus status = 3;
+  repeated MediaVariant variants = 4;
+  // 실패는 결과이지 부재가 아니다. 침묵하면 게시물이 PENDING_MEDIA 에 영구히 머문다.
+  optional string failure_reason = 5;
+
+  enum MediaStatus {
+    MEDIA_STATUS_UNSPECIFIED = 0;
+    MEDIA_STATUS_READY = 1;
+    MEDIA_STATUS_FAILED = 2;
+  }
+}
+
+// ============================================================================
+// 이미징 (Python imaging-service, OpenCV)
+// ============================================================================
+
+message ImagingCompleted {
+  string media_id = 1;
+  string owner_id = 2;
+  FilterPreset applied_preset = 3;
+  // 필터 적용 결과물. 원본 파생본과 별개 키로 저장되어 되돌리기가 가능하다.
+  MediaVariant filtered_variant = 4;
+  optional string failure_reason = 5;
+  // 처리에 걸린 시간. 필터별 비용 추적에 쓴다.
+  uint32 elapsed_ms = 6;
+}
+
+// ============================================================================
+// 소셜
+// ============================================================================
+
+message SocialFollowed {
+  string follower_id = 1;
+  string followee_id = 2;
+  // 비공개 계정이면 PENDING 이다. feed-service 는 ACCEPTED 에서만 백필해야 한다 —
+  // PENDING 에 반응하면 비공개 계정의 글이 승인 전에 타임라인으로 샌다.
+  FollowStatus status = 3;
+}
+
+message SocialUnfollowed {
+  string follower_id = 1;
+  string followee_id = 2;
+}
+
+// ============================================================================
+// 반응
+// ============================================================================
+
+message EngagementLiked {
+  string post_id = 1;
+  string post_author_id = 2;
+  string actor_id = 3;
+  // 취소도 같은 이벤트로 흘린다. 별도 토픽을 두면 좋아요/취소 순서가 파티션 간에
+  // 뒤집힐 수 있다.
+  bool liked = 4;
+}
+
+message EngagementCommented {
+  string post_id = 1;
+  string post_author_id = 2;
+  string comment_id = 3;
+  string actor_id = 4;
+  // 대댓글이면 원댓글 작성자에게도 알림이 가야 한다.
+  optional string parent_comment_id = 5;
+  optional string parent_author_id = 6;
+  string preview = 7;
+}
+
+// ============================================================================
+// 알림
+// ============================================================================
+
+message NotificationRequested {
+  string recipient_id = 1;
+  NotificationType type = 2;
+  string actor_id = 3;
+  optional string post_id = 4;
+  optional string comment_id = 5;
+  string preview = 6;
+
+  enum NotificationType {
+    NOTIFICATION_TYPE_UNSPECIFIED = 0;
+    NOTIFICATION_TYPE_FOLLOW = 1;
+    NOTIFICATION_TYPE_FOLLOW_REQUEST = 2;
+    NOTIFICATION_TYPE_LIKE = 3;
+    NOTIFICATION_TYPE_COMMENT = 4;
+    NOTIFICATION_TYPE_COMMENT_REPLY = 5;
+    NOTIFICATION_TYPE_MENTION = 6;
+  }
+}
+
+// ============================================================================
+// POI (Python poi-crawler)
+// ============================================================================
+
+message PoiResolved {
+  // 게시물이 남긴 자유 텍스트 위치. 크롤러의 입력 키다.
+  string location_label = 1;
+  // 해석 실패면 비어 있다. 지도는 좌표 없는 POI 를 표시하지 않는다.
+  optional PointOfInterest poi = 2;
+  google.protobuf.Timestamp resolved_at = 3;
+}

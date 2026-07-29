@@ -1,0 +1,43 @@
+@page
+@model Photogram.OpsConsole.Pages.LoginModel
+@{
+    ViewData["Title"] = "로그인";
+    Layout = null;
+}
+<!DOCTYPE html>
+@* 로그인만 공용 레이아웃을 쓰지 않는다. 레이아웃 헤더가 운영자 이름과 큐 링크를 그리는데,
+   아직 인증되지 않은 화면에서 그것들은 의미가 없고 링크는 다시 이 페이지로 되돌아온다. *@
+<html lang="ko">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>로그인 · Photogram 운영</title>
+    <link rel="stylesheet" href="~/css/ops.css" />
+</head>
+<body class="ops-login-body">
+    <main class="ops-login">
+        <h1 class="ops-login-title">Photogram 운영 콘솔</h1>
+        <p class="ops-login-sub">내부망 전용입니다.</p>
+
+        @if (Model.ErrorMessage is not null)
+        {
+            <p class="ops-error" role="alert">@Model.ErrorMessage</p>
+        }
+
+        <form method="post" asp-route-returnUrl="@ViewData["ReturnUrl"]">
+            <label class="ops-field">
+                <span>사용자명</span>
+                @* autofocus + autocomplete 로 비밀번호 관리자가 채울 수 있게 한다. *@
+                <input asp-for="Username" autocomplete="username" autofocus required />
+            </label>
+
+            <label class="ops-field">
+                <span>비밀번호</span>
+                <input asp-for="Password" type="password" autocomplete="current-password" required />
+            </label>
+
+            <button type="submit" class="ops-primary">로그인</button>
+        </form>
+    </main>
+</body>
+</html>

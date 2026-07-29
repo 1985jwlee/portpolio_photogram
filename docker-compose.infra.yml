@@ -1,0 +1,165 @@
+# 인프라.
+#
+# 앱 컴포즈와 분리한다. 개발 중에는 인프라를 띄운 채 앱만 재시작하는 일이 잦은데,
+# 한 파일이면 그때마다 DB 까지 함께 내려가고 시드 데이터를 다시 넣어야 한다.
+#
+#   docker compose -f docker-compose.infra.yml up -d
+
+name: photogram-infra
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-photogram}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-photogram}
+      POSTGRES_DB: ${POSTGRES_DB:-photogram}
+      # 로케일 대신 C 콜레이션을 쓴다. 인덱스 정렬이 OS 로케일 버전에 묶이면,
+      # 컨테이너 이미지를 올릴 때 인덱스가 조용히 손상될 수 있다.
+      POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=ko-KR --encoding=UTF8"
+    ports: ["5432:5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # 서비스마다 자기 스키마를 소유한다. 기동 시 스키마를 만들어두지 않으면
+      # 각 서비스의 마이그레이션이 "스키마 없음" 으로 실패한다.
+      - ./scripts/init-schemas.sql:/docker-entrypoint-initdb.d/10-schemas.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-photogram}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [photogram]
+
+  redis:
+    image: redis:7-alpine
+    # 세션·타임라인 캐시라 영속성이 필요하다. appendonly 없이는 재시작이 전 사용자
+    # 로그아웃 + 타임라인 소실이 된다(타임라인은 DB 에서 재구축되지만 세션은 아니다).
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory 512mb
+      --maxmemory-policy volatile-lru
+    ports: ["6379:6379"]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [photogram]
+
+  kafka:
+    # 공식 Apache 이미지. bitnami/kafka 는 2025년에 공개 카탈로그에서 내려가 pull 이 실패한다.
+    image: apache/kafka:3.9.0
+    environment:
+      # KRaft 모드. ZooKeeper 를 띄우지 않아 컨테이너 하나가 줄고, 운영 복잡도도 준다.
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # 컨테이너 간 통신과 호스트 접속을 분리한다. 하나로 두면 광고 주소가 한쪽에서만
+      # 유효해 다른 쪽 클라이언트가 브로커를 못 찾는다.
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # 자동 생성을 끈다. 오타 난 토픽명이 조용히 새 토픽을 만들면 메시지가 아무도
+      # 구독하지 않는 곳으로 흘러가고, 한참 뒤에야 발견된다.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      # 단일 브로커에서는 내부 토픽 복제도 1 이어야 한다. 기본값 3 이면 컨슈머 그룹이
+      # __consumer_offsets 을 만들지 못해 구독이 통째로 멈춘다.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # 개발 환경에서 첫 컨슈머가 3초를 기다리지 않게 한다.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: photogram-dev-cluster-01
+    ports: ["29092:29092"]
+    volumes: [kafka-data:/var/lib/kafka/data]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [photogram]
+
+  kafka-init:
+    image: apache/kafka:3.9.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    # 자동 생성을 껐으므로 토픽을 명시적으로 만든다. contracts/topics.json 이 정본이다.
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        # $$ 로 이스케이프한다. $ 하나면 compose 가 먼저 치환해 버려 셸에는 빈 문자열이
+        # 도착하고, 토픽이 전부 "photogram." 이라는 한 이름으로 만들어진다.
+        SUFFIX="${TOPIC_SUFFIX:-.dev}"
+        for base in post.created post.deleted media.uploaded media.processed \
+                    imaging.completed social.followed social.unfollowed \
+                    engagement.liked engagement.commented notification.requested poi.resolved; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "photogram.$$base$$SUFFIX" --partitions 3 --replication-factor 1
+        done
+        echo "토픽 생성 완료"
+    networks: [photogram]
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-photogram}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-photogram123}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes: [minio-data:/data]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [photogram]
+
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "${S3_ACCESS_KEY:-photogram}" "${S3_SECRET_KEY:-photogram123}"
+        mc mb --ignore-existing local/photogram
+        # 버킷 기본값은 비공개다. 원본(uploads/)은 업로더 본인만 presigned URL 로 올리고,
+        # 그 뒤로는 아무도 직접 읽을 이유가 없다.
+        mc anonymous set none local/photogram
+        # 파생본 프리픽스만 익명 읽기를 연다.
+        #
+        # nginx 가 이 경로를 프록시하는데, nginx 는 SigV4 로 서명하지 못한다. 버킷 전체를
+        # 비공개로 두면 프록시가 403 을 받아 **모든 이미지가 뜨지 않는다** — 그런데 API 응답에는
+        # URL 이 정상적으로 들어 있어서, 증상이 "이미지만 안 보임" 으로 나타나고 원인은
+        # 스토리지 정책에 있다.
+        #
+        # 여는 범위는 media/ 뿐이다. 이 프리픽스에는 이미 리사이즈된 파생본만 들어가고
+        # (pipeline.go 의 objectKey 규칙), 키에 mediaID 가 들어가 열거가 불가능하다.
+        # 원본과 그 밖의 프리픽스는 계속 비공개다.
+        mc anonymous set download local/photogram/media
+        echo "버킷 준비 완료 (media/ 프리픽스만 익명 읽기)"
+    networks: [photogram]
+
+volumes:
+  postgres-data:
+  redis-data:
+  kafka-data:
+  minio-data:
+
+networks:
+  photogram:
+    name: photogram

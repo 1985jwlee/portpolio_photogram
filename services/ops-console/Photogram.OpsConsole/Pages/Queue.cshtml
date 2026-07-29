@@ -1,0 +1,79 @@
+@page
+@model Photogram.OpsConsole.Pages.QueueModel
+@using Photogram.OpsConsole.Data.Entities
+@{
+    ViewData["Title"] = "심사 큐";
+}
+
+<h1 class="ops-title">심사 큐</h1>
+
+@if (!string.IsNullOrEmpty(Model.StatusMessage))
+{
+    <div class="ops-flash" role="status">@Model.StatusMessage</div>
+}
+
+@if (Model.Items.Count == 0)
+{
+    <p class="ops-empty">처리할 신고가 없습니다.</p>
+}
+else
+{
+    <table class="ops-table">
+        <caption class="ops-caption">신고 건수 많은 순 · 동수면 오래된 순</caption>
+        <thead>
+            <tr>
+                <th scope="col">대상</th>
+                <th scope="col">신고</th>
+                <th scope="col">주요 사유</th>
+                <th scope="col">내용</th>
+                <th scope="col">최초 신고</th>
+                <th scope="col">조치</th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var item in Model.Items)
+        {
+            <tr>
+                <td>
+                    <span class="ops-badge">@item.TargetKind</span>
+                    <code class="ops-id">@item.TargetId</code>
+                </td>
+                <td class="ops-count">@item.ReportCount</td>
+                <td>@item.TopReason</td>
+                @* Razor 는 기본적으로 HTML 인코딩한다. 신고된 내용은 사용자 입력이므로
+                   Html.Raw 를 쓰면 그 자체가 운영자 화면의 XSS 벡터가 된다. *@
+                <td class="ops-snapshot">@item.ContentSnapshot</td>
+                <td><time datetime="@item.FirstReportedAt.ToString("O")">@item.FirstReportedAt.ToString("yyyy-MM-dd HH:mm")</time></td>
+                <td>
+                    <form method="post" asp-page-handler="Apply" class="ops-action-form">
+                        <input type="hidden" name="targetId" value="@item.TargetId" />
+                        <label class="ops-visually-hidden" for="note-@item.TargetId">조치 사유</label>
+                        <input type="text" id="note-@item.TargetId" name="note"
+                               placeholder="조치 사유 (필수)" maxlength="1000" required />
+                        <select name="kind" aria-label="조치 종류">
+                            <option value="@ModerationKind.HidePost">숨김</option>
+                            <option value="@ModerationKind.DeletePost">삭제</option>
+                            <option value="@ModerationKind.WarnUser">경고</option>
+                            <option value="@ModerationKind.SuspendUser">정지</option>
+                            <option value="@ModerationKind.RestoreContent">기각</option>
+                        </select>
+                        <button type="submit">적용</button>
+                    </form>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
+
+@section Scripts {
+    @* 인라인 스크립트를 두지 않는다. CSP 가 `script-src 'self'` 라 nonce 없는 인라인은
+       실행되지 않는데, 그 차단은 화면에 아무 표시도 남기지 않는다 — 실시간 갱신만 조용히
+       죽고 페이지는 멀쩡해 보인다.
+
+       허브 주소는 data 속성으로 넘긴다. Url.Content 가 PathBase(`/ops`)를 반영하며,
+       이 값은 서버만 안다. *@
+    <div id="queue-realtime" data-hub-url="@Url.Content("~/hubs/dashboard")" hidden></div>
+    <script src="~/lib/signalr/signalr.min.js"></script>
+    <script src="~/js/queue.js"></script>
+}

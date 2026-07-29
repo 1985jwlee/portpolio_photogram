@@ -1,0 +1,26 @@
+# 빌드 컨텍스트에서 제외.
+#
+# 없으면 레포 전체(node_modules·.next·.venv·bin/obj)가 데몬으로 전송되어 빌드가 느려지고,
+# 무엇보다 .env 가 컨텍스트에 들어간다 — COPY 한 줄만 잘못 써도 시크릿이 이미지에 남는다.
+
+.git
+.env
+.env.*
+!.env.example
+
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/bin
+**/obj
+**/.pytest_cache
+**/*.tsbuildinfo
+
+# 생성 코드는 반드시 포함한다 — 이미지 빌드가 코드젠을 하지 않으므로 이것이 유일한 출처다.
+!contracts/gen
+
+tempdocs
+docs
+*.md
+!README.md

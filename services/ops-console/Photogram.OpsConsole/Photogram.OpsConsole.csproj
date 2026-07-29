@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Photogram.OpsConsole</RootNamespace>
+    <UserSecretsId>photogram-ops-console</UserSecretsId>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>CS1591</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.2" />
+    <PackageReference Include="StackExchange.Redis" Version="2.8.16" />
+  </ItemGroup>
+
+  <!--
+    계약(protobuf) 타입은 참조하지 않는다. 이 서비스는 Kafka 를 구독하지 않고 자기 `ops`
+    스키마만 읽고 쓴다. 쓰지 않는 참조를 넣어두면 계약이 바뀔 때마다 이 서비스가 불필요하게
+    재빌드되고, "이 서비스도 이벤트를 쓰는구나" 라는 잘못된 인상을 준다.
+  -->
+
+</Project>

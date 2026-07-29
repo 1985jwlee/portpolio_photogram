@@ -1,0 +1,34 @@
+{
+  "name": "photogram",
+  "version": "1.0.0",
+  "private": true,
+  "description": "폴리글랏 SNS 모노레포 — Bun/Elysia · Next.js · React Native · Go · C# · Python",
+  "workspaces": [
+    "packages/*",
+    "api",
+    "web",
+    "mobile",
+    "contracts"
+  ],
+  "scripts": {
+    "contracts:generate": "cd contracts && bunx @bufbuild/buf generate",
+    "contracts:lint": "cd contracts && bunx @bufbuild/buf lint",
+    "contracts:verify": "bash scripts/verify-contracts.sh",
+
+    "check-types": "bun run --filter '*' check-types",
+    "test": "bun run --filter '*' test",
+
+    "test:go": "cd services/media && go test ./... && cd ../feed && go test ./...",
+    "test:dotnet": "dotnet test services/notification/Photogram.Notification.Tests/Photogram.Notification.Tests.csproj --nologo",
+    "test:python": "cd services/imaging && .venv/bin/python -m pytest -q && cd ../poi-crawler && .venv/bin/python -m pytest -q",
+
+    "test:all": "bun run contracts:verify && bun run test && bun run test:go && bun run test:dotnet && bun run test:python"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  },
+  "packageManager": "bun@1.3.14",
+  "engines": {
+    "node": ">=20"
+  }
+}

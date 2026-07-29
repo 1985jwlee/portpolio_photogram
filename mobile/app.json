@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "Photogram",
+    "slug": "photogram",
+    "scheme": "photogram",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": { "supportsTablet": true, "bundleIdentifier": "dev.photogram.app" },
+    "android": { "package": "dev.photogram.app" },
+    "plugins": ["expo-router", "expo-secure-store"],
+    "experiments": { "typedRoutes": true }
+  }
+}

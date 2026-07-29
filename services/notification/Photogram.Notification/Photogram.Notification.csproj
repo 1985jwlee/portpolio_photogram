@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Photogram.Notification</RootNamespace>
+    <UserSecretsId>photogram-notification</UserSecretsId>
+    <!-- 경고를 오류로 올린다. 워커 서비스는 예외가 조용히 삼켜지기 쉬운 구조라
+         컴파일 단계에서 잡을 수 있는 것은 전부 잡는다. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>CS1591</WarningsNotAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Confluent.Kafka" Version="2.6.1" />
+    <PackageReference Include="Google.Protobuf" Version="3.28.3" />
+    <!-- Worker SDK 는 BackgroundService 가 든 Hosting 패키지를 자동으로 참조하지 않는다.
+         템플릿이 넣어주는 항목이라 직접 만들 때 빠뜨리기 쉽다. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="9.0.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.2" />
+    <PackageReference Include="StackExchange.Redis" Version="2.8.16" />
+  </ItemGroup>
+
+  <!--
+    protobuf 생성 코드를 링크로 포함한다. 복사하지 않는 이유: 복사본은 재생성 시점이 어긋나
+    다른 서비스와 다른 스키마를 들고 있게 된다. 링크는 항상 contracts 의 현재 상태를 쓴다.
+    생성물이 없으면 빌드가 실패하는데, 그것이 의도다 — 계약이 코드보다 먼저 존재해야 한다.
+  -->
+  <ItemGroup>
+    <Compile Include="../../../contracts/gen/csharp/**/*.cs" LinkBase="Generated" />
+  </ItemGroup>
+
+</Project>
